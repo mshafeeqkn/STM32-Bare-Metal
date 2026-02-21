@@ -234,9 +234,8 @@ uint32_t get_nec_data() {
 }
 
 uint8_t is_nec_data_valid(uint32_t data) {
-    uint8_t xor = ((data >> 0) & 0xFF) ^ ((data >> 8) & 0xFF) ^
-           ((data >> 0) & 0xFF) ^ ((data >> 8) & 0xFF);
-    return xor == 0;
+    return (0xFF == (((data >> 0) & 0xFF) ^ ((data >> 8) & 0xFF))) &&
+           (0xFF == (((data >> 16) & 0xFF) ^ ((data >> 24) & 0xFF)));
 }
 
 /**
