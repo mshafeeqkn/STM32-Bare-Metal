@@ -36,10 +36,10 @@ BUILD_DIR = build
 ######################################
 # C sources
 C_SOURCES =  \
-core/src/main.c \
-core/src/system_stm32f1xx.c \
-core/src/sysmem.c \
-core/src/syscalls.c
+Core/Src/main.c \
+Core/Src/system_stm32f1xx.c \
+Core/Src/sysmem.c \
+Core/Src/syscalls.c
 
 # ASM sources
 ASM_SOURCES =  \
@@ -98,9 +98,9 @@ AS_INCLUDES =
 
 # C includes
 C_INCLUDES =  \
--Icore/inc \
--Idrivers/CMSIS/device/ST/STM32F1xx/include \
--Idrivers/CMSIS/include
+-ICore/Inc \
+-IDrivers/CMSIS/Device/ST/STM32F1xx/Include \
+-IDrivers/CMSIS/Include
 
 
 # compile gcc flags

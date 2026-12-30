@@ -19,25 +19,24 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 
-// Macro defines
 #define TURN_ON_LED()            turn_led_on(TURN_ON)
 #define TURN_OFF_LED()           turn_led_on(TURN_OFF)
 #define TOGGLE_LED()             turn_led_on(TURN_TOGGLE)
 
-/**
- * Enumerations
- */
+
 typedef enum {
     TURN_OFF,
     TURN_ON,
     TURN_TOGGLE
 } LedState_t;
 
-/**
- * @brief Trun the built in LED on/off/toggle
- *
- * @param state - TURN_ON / TURN_OFF / TURN_TOGGLE
- */
+void delay(uint32_t ms) {
+    // Simple delay function (not accurate, just for demonstration)
+    for (volatile uint32_t i = 0; i < ms * 1000; ++i) {
+        __NOP();  // No operation (compiler barrier)
+    }
+}
+
 void turn_led_on(LedState_t state) {
     if(state == TURN_TOGGLE){
         GPIOC->ODR ^= GPIO_ODR_ODR13;
@@ -49,67 +48,38 @@ void turn_led_on(LedState_t state) {
 }
 
 /**
- * @brief Configure the system clock as 8MHz using
- * external crystal oscillator.
- */
-void config_sys_clock() {
-    // Enable the HSE
-    RCC->CR |= RCC_CR_HSEON;
-    while ((RCC->CR & RCC_CR_HSERDY) == 0);
-
-    // Set flash latency
-    FLASH->ACR |= FLASH_ACR_LATENCY_2;
-
-    // Disable the PLL
-    RCC->CR &= ~RCC_CR_PLLON;
-    while(RCC->CR & RCC_CR_PLLRDY);
-
-    // Configure the PLL
-    RCC->CFGR &= ~RCC_CFGR_PLLMULL;
-    RCC->CFGR |= RCC_CFGR_PLLMULL9;
-    RCC->CFGR |= RCC_CFGR_PLLSRC;
-
-    // Re-enable the PLL
-    RCC->CR |= RCC_CR_PLLON;
-    while(!(RCC->CR & RCC_CR_PLLRDY));
-
-    // Set the PLL as system clock source
-    RCC->CFGR &= ~RCC_CFGR_SW;
-    RCC->CFGR |= RCC_CFGR_SW_PLL;
-    while(0 == (RCC->CFGR & RCC_CFGR_SWS_PLL));
-
-    // Configure AHB and APB prescaler
-    RCC->CFGR |= RCC_CFGR_HPRE_DIV1;            // AHB prescaler
-    RCC->CFGR |= RCC_CFGR_PPRE1_DIV2;           // APB1 prescaler
-    RCC->CFGR |= RCC_CFGR_PPRE2_DIV1;           // APB2 prescaler
-
-    // Update the global variables with
-    // new clock source
-    SystemCoreClockUpdate();
-}
-
-void config_debug_led() {
-    // Enable clock for GPIOC peripheral
-    RCC->APB2ENR |= RCC_APB2ENR_IOPCEN;
-
-    // Configure GPIO pin as output
-    GPIOC->CRH &= ~(GPIO_CRH_CNF13 | GPIO_CRH_MODE13);  // Clear configuration
-    GPIOC->CRH |= GPIO_CRH_MODE13_0;  // Set pin mode to general purpose output (max speed 10 MHz)
-}
-
-void delay_ms(uint16_t ms) {
-    uint32_t ticks = ms * 18000;
-    for(int i = 0; i < ticks; i++);
-}
-
-/**
   * @brief  The application entry point.
   * @retval int
   */
-int main(void) {
-    config_sys_clock();
-    config_debug_led();
+int main(void)
+{
+    uint8_t i;
+    const uint8_t repeat = 3;
 
-    while(1) {
+    // Enable clock for GPIOC and GPIOB peripherals
+    RCC->APB2ENR |= (RCC_APB2ENR_IOPCEN | RCC_APB2ENR_IOPBEN);
+
+    // Configure PC13 pin as output push-pull maximum speed 10MHz
+    GPIOC->CRH &= ~(GPIO_CRH_CNF13 | GPIO_CRH_MODE13);
+    GPIOC->CRH |= GPIO_CRH_MODE13_0;
+
+    // Configure PB0 pin as input pull up or pull down
+    GPIOB->CRL &= ~(GPIO_CRL_CNF0 | GPIO_CRL_MODE0);
+    GPIOB->CRL |= GPIO_CRL_CNF0_1;
+
+    // PBO as pull up
+    GPIOB->ODR |= GPIO_ODR_ODR0;
+
+    // By default the ouptu will be high, turn it off
+    TURN_OFF_LED();
+
+    while (1) {
+        // Blink LED `repeat` times
+        for(i = 0; i < repeat; i++) {
+            TURN_ON_LED();
+            delay(500);
+            TURN_OFF_LED();
+            delay(500);
+        }
     }
 }
