@@ -58,32 +58,59 @@ static void ep0_status(void)
     set_ep_status(0U, USB_EP_RX_VALID, USB_EP_TX_VALID);
 }
 
+// USB standard device descriptor (18 bytes):
+// bLength=18, bDescriptorType=DEVICE, USB 2.00, vendor/class/device,
+// packet size=8, VID=0483, PID=2050, release=0001, no strings, one config.
 static const uint8_t device_descriptor[] = {
     18, 1, 0x10, 0x01, 0, 0, 0, 8,
     0x83, 0x04, 0x50, 0x20, 0x00, 0x01, 0, 0, 0, 1
 };
 
+// USB configuration descriptor (9 bytes), followed by HID and endpoint
+// descriptors: 34 bytes total, 1 interface, bus-powered, 50 mA max.
 static const uint8_t config_descriptor[] = {
+    // bLength, bDescriptorType=CONFIGURATION, wTotalLength=34,
+    // bNumInterfaces=1, bConfigurationValue=1, no config name, 5V bus, 50 mA.
     9, 2, 34, 0, 1, 1, 0, 0x80, 50,
+
+    // HID interface: interface 0, alternate 0, one HID endpoint,
+    // class=HID, subclass=keyboard boot interface, protocol=keyboard.
     9, 4, 0, 0, 1, 3, 1, 1, 0,
+
+    // HID endpoint descriptor: IN endpoint 1, interrupt, 8-byte reports,
+    // polled every 10 ms.
     7, 5, 0x81, 3, 8, 0, 10
 };
 
+// HID report descriptor for a standard 104-key keyboard report:
+// one 8-bit modifier byte, one reserved byte, and six 8-bit keycodes.
 static const uint8_t hid_report_descriptor[] = {
+    // Usage page=Generic Desktop, usage=Keyboard, collection=Application.
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01,
+
+    // Modifier byte: 8 buttons, usage page=Keyboard, values Left Ctrl through Right GUI.
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7,
     0x15, 0x00, 0x25, 0x01, 0x75, 0x01,
     0x95, 0x08, 0x81, 0x02,
+
+    // Reserved byte: one 8-bit value with no defined usage.
     0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
+
+    // Key array: six 8-bit keycodes, 0 = no key, keyboard usage range 0x00-0x65.
     0x95, 0x06, 0x75, 0x08, 0x15, 0x00,
     0x25, 0x65, 0x19, 0x00, 0x29, 0x65,
     0x81, 0x00, 0xC0
 };
 
+// English (United States) language ID table: 4 bytes, bString=LANGID 0x0409.
 static const uint8_t string_lang[] = {4, 3, 0x09, 0x04};
+
+// Manufacturer string descriptor: 11 UTF-16LE characters preceded by 2-byte header.
 static const uint8_t string_manufacturer[] = {
     22, 3, 'S',0, 'T',0, 'M',0, '3',0, '2',0
 };
+
+// Product string descriptor: HID keyboard name encoded as UTF-16LE.
 static const uint8_t string_product[] = {
     18, 3, 'H',0, 'I',0, 'D',0, ' ',0, 'A',0
 };
