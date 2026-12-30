@@ -31,9 +31,28 @@ typedef enum {
 } LedState_t;
 
 void delay(uint32_t ms) {
-    // Simple delay function (not accurate, just for demonstration)
-    for (volatile uint32_t i = 0; i < ms * 1000; ++i) {
-        __NOP();  // No operation (compiler barrier)
+    // DWT counts core clock cycles, so keep SystemCoreClock up to date.
+    // Enable the Cortex-M trace subsystem; the DWT cycle counter is part of this
+    // subsystem and will not run until trace access has been enabled.
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    // Start the DWT cycle counter so delay() can measure elapsed core-clock
+    // cycles using DWT->CYCCNT. Setting this bit preserves other DWT controls.
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+    while (ms-- > 0U) {
+        uint32_t start = DWT->CYCCNT;
+        uint32_t cycles = SystemCoreClock / 1000U;
+
+        // Unsigned subtraction also makes this work across counter wraparound.
+        __asm volatile (
+            "1: ldr r2, [%[counter]]  \n"
+            "   subs r2, r2, %[start] \n"
+            "   cmp r2, %[cycles]     \n"
+            "   blo 1b                \n"
+            :
+            : [counter] "r" (&DWT->CYCCNT), [start] "r" (start), [cycles] "r" (cycles)
+            : "r2", "cc", "memory"
+        );
     }
 }
 
@@ -53,8 +72,8 @@ void turn_led_on(LedState_t state) {
   */
 int main(void)
 {
-    uint8_t i;
-    const uint8_t repeat = 3;
+    // Update SystemCoreClock after SystemInit() based on the active RCC clock source.
+    SystemCoreClockUpdate();
 
     // Enable clock for GPIOC and GPIOB peripherals
     RCC->APB2ENR |= (RCC_APB2ENR_IOPCEN | RCC_APB2ENR_IOPBEN);
@@ -74,12 +93,13 @@ int main(void)
     TURN_OFF_LED();
 
     while (1) {
-        // Blink LED `repeat` times
-        for(i = 0; i < repeat; i++) {
-            TURN_ON_LED();
-            delay(500);
-            TURN_OFF_LED();
-            delay(500);
-        }
+        TURN_ON_LED();
+        delay(20);
+        TURN_OFF_LED();
+        delay(200);
+        TURN_ON_LED();
+        delay(20);
+        TURN_OFF_LED();
+        delay(1500);
     }
 }
