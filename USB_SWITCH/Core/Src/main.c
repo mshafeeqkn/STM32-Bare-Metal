@@ -20,7 +20,10 @@
 #include "main.h"
 #include "usb_hid.h"
 #include "led.h"
+#ifdef ENABLE_DEBUG
 #include "uart.h"
+static void debug_print_istr(uint16_t istr);
+#endif
 
 void delay(uint32_t ms) {
     // DWT counts core clock cycles, so keep SystemCoreClock up to date.
@@ -109,16 +112,51 @@ int main(void)
     // Keep the LED off initially on this active-low pin.
     TURN_OFF_LED();
 
+#ifdef ENABLE_DEBUG
     // Enable remapped UART1 debugging: TX=PB6, RX=PB7, 9600 baud.
     uart1_setup(UART_TX_ENABLE);
     uart1_send_string("USB HID debug UART ready");
+#endif
 
     usb_hid_init();
 
     while (1) {
-        usb_hid_send_key_a();
-        delay(50);
-        usb_hid_send_key_release();
-        delay(950);
+#ifdef ENABLE_DEBUG
+        uint16_t istr;
+        while (usb_hid_pop_istr(&istr)) {
+            debug_print_istr(istr);
+        }
+
+        static uint32_t reported_overflow = 0U;
+        uint32_t overflow = usb_hid_get_istr_overflow();
+        if ((overflow != 0U) && (overflow != reported_overflow)) {
+            reported_overflow = overflow;
+            uart1_send_hex32_prefixed("ISTR overflow:", overflow);
+        }
+#endif
+
+        // usb_hid_send_key_a();
+        // delay(50);
+        // usb_hid_send_key_release();
+        // delay(950);
     }
 }
+
+#ifdef ENABLE_DEBUG
+static void debug_print_istr(uint16_t istr)
+{
+    uart1_send_string(
+        "ISTR 0x%04X: EP=%u DIR=%s%s%s%s%s%s%s%s%s",
+        (unsigned)istr,
+        (unsigned)(istr & USB_ISTR_EP_ID),
+        ((istr & USB_ISTR_DIR) != 0U) ? "TX" : "RX",
+        ((istr & USB_ISTR_ESOF) != 0U) ? " ESOF" : "",
+        ((istr & USB_ISTR_SOF) != 0U) ? " SOF" : "",
+        ((istr & USB_ISTR_RESET) != 0U) ? " RESET" : "",
+        ((istr & USB_ISTR_SUSP) != 0U) ? " SUSP" : "",
+        ((istr & USB_ISTR_WKUP) != 0U) ? " WKUP" : "",
+        ((istr & USB_ISTR_ERR) != 0U) ? " ERR" : "",
+        ((istr & USB_ISTR_PMAOVR) != 0U) ? " PMAOVR" : "",
+        ((istr & USB_ISTR_CTR) != 0U) ? " CTR" : "");
+}
+#endif

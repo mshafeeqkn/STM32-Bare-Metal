@@ -35,14 +35,18 @@ BUILD_DIR = build
 # source
 ######################################
 # C sources
+ENABLE_DEBUG ?= 1
 C_SOURCES =  \
 Core/Src/main.c \
 Core/Src/usb_hid.c \
 Core/Src/led.c \
-Core/Src/uart.c \
 Core/Src/system_stm32f1xx.c \
 Core/Src/sysmem.c \
 Core/Src/syscalls.c
+
+ifeq ($(ENABLE_DEBUG),1)
+C_SOURCES += Core/Src/uart.c
+endif
 
 # ASM sources
 ASM_SOURCES =  \
@@ -87,6 +91,9 @@ CPU = -mcpu=cortex-m3
 # mcu
 MCU = $(CPU) -mthumb $(FPU) $(FLOAT-ABI)
 
+# Debug build
+ENABLE_DEBUG ?= 1
+
 # macros for gcc
 # AS defines
 AS_DEFS =
@@ -94,6 +101,10 @@ AS_DEFS =
 # C defines
 C_DEFS =  \
 -DSTM32F103x6
+
+ifeq ($(ENABLE_DEBUG),1)
+C_DEFS += -DENABLE_DEBUG
+endif
 
 
 # AS includes

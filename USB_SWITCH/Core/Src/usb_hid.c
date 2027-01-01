@@ -1,7 +1,6 @@
 #include "usb_hid.h"
 #include "stm32f1xx.h"
 #include "led.h"
-#include "uart.h"
 #include <stddef.h>
 
 // USB packet-memory (PMA) byte offsets for endpoint 0 RX/TX and endpoint 1 IN.
@@ -18,6 +17,43 @@ static volatile uint16_t *const ep_reg[8] = {
 static uint8_t configured;
 static uint8_t pending_address;
 static uint8_t report_pending;
+
+#ifdef ENABLE_DEBUG
+#define USB_ISTR_QUEUE_SIZE 32U
+static volatile uint16_t istr_queue[USB_ISTR_QUEUE_SIZE];
+static volatile uint16_t istr_queue_head;
+static volatile uint16_t istr_queue_tail;
+static volatile uint32_t istr_queue_overflow;
+
+static void record_istr(uint16_t istr)
+{
+    uint16_t next = (uint16_t)((istr_queue_head + 1U) % USB_ISTR_QUEUE_SIZE);
+
+    if (next == istr_queue_tail) {
+        istr_queue_overflow++;
+        return;
+    }
+
+    istr_queue[istr_queue_head] = istr;
+    istr_queue_head = next;
+}
+
+int usb_hid_pop_istr(uint16_t *istr)
+{
+    if (istr_queue_head == istr_queue_tail) {
+        return 0;
+    }
+
+    *istr = istr_queue[istr_queue_tail];
+    istr_queue_tail = (uint16_t)((istr_queue_tail + 1U) % USB_ISTR_QUEUE_SIZE);
+    return 1;
+}
+
+uint32_t usb_hid_get_istr_overflow(void)
+{
+    return istr_queue_overflow;
+}
+#endif
 
 static void pma_write(uint16_t address, const uint8_t *data, uint16_t length)
 {
@@ -175,6 +211,10 @@ static void handle_setup(void)
 void USB_LP_CAN1_RX0_IRQHandler(void)
 {
     uint16_t istr = USB->ISTR;
+
+#ifdef ENABLE_DEBUG
+    record_istr(istr);
+#endif
 
     if ((istr & USB_ISTR_RESET) != 0U) {
         USB->ISTR = 0U;
