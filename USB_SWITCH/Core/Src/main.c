@@ -22,7 +22,7 @@
 #include "led.h"
 #ifdef ENABLE_DEBUG
 #include "uart.h"
-static void debug_print_istr(uint16_t istr);
+static void debug_print_istr(uint16_t istr, uint16_t ep0r, const uint8_t setup[8]);
 #endif
 
 void delay(uint32_t ms) {
@@ -122,9 +122,18 @@ int main(void)
 
     while (1) {
 #ifdef ENABLE_DEBUG
+        static uint32_t poll_ms;
+        if (poll_ms >= 1000U) {
+            poll_ms = 0U;
+            // debug_print_usb_status();
+        }
+        poll_ms++;
+
         uint16_t istr;
-        while (usb_hid_pop_istr(&istr)) {
-            debug_print_istr(istr);
+        uint16_t ep0r;
+        uint8_t setup[8];
+        while (usb_hid_pop_debug_entry(&istr, &ep0r, setup)) {
+            debug_print_istr(istr, ep0r, setup);
         }
 
         static uint32_t reported_overflow = 0U;
@@ -135,28 +144,40 @@ int main(void)
         }
 #endif
 
-        // usb_hid_send_key_a();
-        // delay(50);
-        // usb_hid_send_key_release();
-        // delay(950);
+#ifdef ENABLE_DEBUG
+        delay(1U);
+#endif
+
+        usb_hid_send_key_a();
+        delay(50);
+        usb_hid_send_key_release();
+        delay(950);
     }
 }
 
 #ifdef ENABLE_DEBUG
-static void debug_print_istr(uint16_t istr)
+static void debug_print_istr(uint16_t istr, uint16_t ep0r, const uint8_t setup[8])
 {
-    uart1_send_string(
-        "ISTR 0x%04X: EP=%u DIR=%s%s%s%s%s%s%s%s%s",
-        (unsigned)istr,
-        (unsigned)(istr & USB_ISTR_EP_ID),
-        ((istr & USB_ISTR_DIR) != 0U) ? "TX" : "RX",
-        ((istr & USB_ISTR_ESOF) != 0U) ? " ESOF" : "",
-        ((istr & USB_ISTR_SOF) != 0U) ? " SOF" : "",
-        ((istr & USB_ISTR_RESET) != 0U) ? " RESET" : "",
-        ((istr & USB_ISTR_SUSP) != 0U) ? " SUSP" : "",
-        ((istr & USB_ISTR_WKUP) != 0U) ? " WKUP" : "",
-        ((istr & USB_ISTR_ERR) != 0U) ? " ERR" : "",
-        ((istr & USB_ISTR_PMAOVR) != 0U) ? " PMAOVR" : "",
-        ((istr & USB_ISTR_CTR) != 0U) ? " CTR" : "");
+    uint16_t relevant = USB_ISTR_RESET | USB_ISTR_WKUP | USB_ISTR_ERR |
+                        USB_ISTR_PMAOVR | USB_ISTR_CTR;
+    if ((istr & relevant) == 0U) {
+        return; // Ignore routine SOF/ESOF/SUSP status noise.
+    }
+
+    if ((ep0r & USB_EP_SETUP) != 0U) {
+        uart1_send_string(
+            "USB ISTR=%04X EP0=%04X SETUP=%02X %02X %02X %02X %02X %02X %02X %02X",
+            (unsigned)istr, (unsigned)ep0r,
+            setup[0], setup[1], setup[2], setup[3],
+            setup[4], setup[5], setup[6], setup[7]);
+    } else {
+        uart1_send_string("USB ISTR=%04X EP0=%04X%s%s%s%s%s",
+            (unsigned)istr, (unsigned)ep0r,
+            (istr & USB_ISTR_RESET) ? " RESET" : "",
+            (istr & USB_ISTR_CTR) ? " CTR" : "",
+            (istr & USB_ISTR_WKUP) ? " WKUP" : "",
+            (istr & USB_ISTR_ERR) ? " ERR" : "",
+            (istr & USB_ISTR_PMAOVR) ? " PMAOVR" : "");
+    }
 }
 #endif

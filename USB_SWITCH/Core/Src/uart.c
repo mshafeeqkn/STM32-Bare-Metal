@@ -18,39 +18,51 @@ static volatile uint8_t uart_tx_queue[UART_TX_QUEUE_SIZE];
 static volatile uint16_t uart_tx_head;
 static volatile uint16_t uart_tx_tail;
 
+static uint8_t uart1_queue_bytes(const uint8_t *data, size_t length)
+{
+    uint16_t head = uart_tx_head;
+    uint16_t tail = uart_tx_tail;
+    size_t free_bytes = (size_t)((tail + UART_TX_QUEUE_SIZE - head - 1U) % UART_TX_QUEUE_SIZE);
+
+    if (length > free_bytes) {
+        return 0U;
+    }
+
+    // Publish the new head only after all bytes are copied, so TXE ISR cannot
+    // observe and transmit a partially enqueued line.
+    uint16_t write_index = head;
+    for (size_t i = 0U; i < length; i++) {
+        uart_tx_queue[write_index] = data[i];
+        write_index = (uint16_t)((write_index + 1U) % UART_TX_QUEUE_SIZE);
+    }
+
+    uart_tx_head = write_index;
+    USART1->CR1 |= USART_CR1_TXEIE;
+    return 1U;
+}
+
 static void uart1_queue_byte(uint8_t ch)
 {
-    uint16_t next = (uint16_t)((uart_tx_head + 1U) % UART_TX_QUEUE_SIZE);
-
-    // Drop data if the ring buffer is full; never block the USB/other caller.
-    if (next != uart_tx_tail) {
-        uart_tx_queue[uart_tx_head] = ch;
-        uart_tx_head = next;
-
-        // TXE interrupt will drain the queue.
-        USART1->CR1 |= USART_CR1_TXEIE;
-    }
+    (void)uart1_queue_bytes(&ch, 1U);
 }
 
 void uart1_send_string(const char *format, ...)
 {
     va_list args;
     char buffer[128];
-    size_t i;
-    size_t len;
 
     va_start(args, format);
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
 
-    len = strlen(buffer);
-    for (i = 0U; i < len; i++) {
-        uart1_queue_byte((uint8_t)buffer[i]);
+    size_t len = strlen(buffer);
+    if (len > sizeof(buffer) - 3U) {
+        len = sizeof(buffer) - 3U;
     }
+    buffer[len++] = '\r';
+    buffer[len++] = '\n';
 
-    // Add a line ending for terminals and serial monitors.
-    uart1_queue_byte('\r');
-    uart1_queue_byte('\n');
+    (void)uart1_queue_bytes((const uint8_t *)buffer, len);
 }
 
 void uart1_setup(uint8_t uart_mode)
@@ -131,39 +143,12 @@ void uart1_get_string(char *buff, size_t len)
 
 void uart1_send_hex32(uint32_t value)
 {
-    static const char hex_digits[] = "0123456789ABCDEF";
-
-    uart1_queue_byte('0');
-    uart1_queue_byte('x');
-
-    for (uint8_t i = 0U; i < 8U; i++) {
-        uint8_t shift = (uint8_t)(28U - (i * 4U));
-        uart1_queue_byte((uint8_t)hex_digits[(value >> shift) & 0x0FU]);
-    }
-
-    uart1_queue_byte('\r');
-    uart1_queue_byte('\n');
+    uart1_send_string("0x%08lX", (unsigned long)value);
 }
 
 void uart1_send_hex32_prefixed(const char *label, uint32_t value)
 {
-    static const char hex_digits[] = "0123456789ABCDEF";
-
-    for (const char *ch = label; *ch != '\0'; ch++) {
-        uart1_queue_byte((uint8_t)*ch);
-    }
-
-    uart1_queue_byte(' ');
-    uart1_queue_byte('0');
-    uart1_queue_byte('x');
-
-    for (uint8_t i = 0U; i < 8U; i++) {
-        uint8_t shift = (uint8_t)(28U - (i * 4U));
-        uart1_queue_byte((uint8_t)hex_digits[(value >> shift) & 0x0FU]);
-    }
-
-    uart1_queue_byte('\r');
-    uart1_queue_byte('\n');
+    uart1_send_string("%s 0x%08lX", label, (unsigned long)value);
 }
 
 void uart1_send_char(char ch)
