@@ -1,5 +1,6 @@
 #include "usb_hid.h"
 #include "stm32f1xx.h"
+#include "led.h"
 #include <stddef.h>
 
 // USB packet-memory (PMA) byte offsets for endpoint 0 RX/TX and endpoint 1 IN.
@@ -48,13 +49,15 @@ static void set_ep_status(uint8_t ep, uint16_t rx_status, uint16_t tx_status)
 static void ep0_tx(const uint8_t *data, uint16_t length)
 {
     pma_write(USB_EP0_TX_ADDR, data, length);
-    pma[3U] = length;
+    // EP0 TX descriptor COUNT register is BTABLE word 1.
+    pma[1U] = length;
     set_ep_status(0U, USB_EP_RX_NAK, USB_EP_TX_VALID);
 }
 
 static void ep0_status(void)
 {
-    pma[3U] = 0U;
+    // A zero-length status stage uses EP0 TX COUNT = 0.
+    pma[1U] = 0U;
     set_ep_status(0U, USB_EP_RX_VALID, USB_EP_TX_VALID);
 }
 
@@ -67,15 +70,19 @@ static const uint8_t device_descriptor[] = {
 };
 
 // USB configuration descriptor (9 bytes), followed by HID and endpoint
-// descriptors: 34 bytes total, 1 interface, bus-powered, 50 mA max.
+// descriptors: 43 bytes total, 1 interface, bus-powered, 50 mA max.
 static const uint8_t config_descriptor[] = {
-    // bLength, bDescriptorType=CONFIGURATION, wTotalLength=34,
+    // bLength, bDescriptorType=CONFIGURATION, wTotalLength=43,
     // bNumInterfaces=1, bConfigurationValue=1, no config name, 5V bus, 50 mA.
-    9, 2, 34, 0, 1, 1, 0, 0x80, 50,
+    9, 2, 43, 0, 1, 1, 0, 0x80, 50,
 
     // HID interface: interface 0, alternate 0, one HID endpoint,
     // class=HID, subclass=keyboard boot interface, protocol=keyboard.
     9, 4, 0, 0, 1, 3, 1, 1, 0,
+
+    // HID descriptor: HID 1.11, no country code, one class descriptor,
+    // descriptor type=REPORT, and the 48-byte report descriptor length.
+    9, 0x21, 0x11, 0x01, 0, 1, 0x22, 48, 0,
 
     // HID endpoint descriptor: IN endpoint 1, interrupt, 8-byte reports,
     // polled every 10 ms.
@@ -174,10 +181,12 @@ void USB_LP_CAN1_RX0_IRQHandler(void)
         configured = 0U;
         pending_address = 0U;
 
-        pma[0U] = USB_EP0_RX_ADDR;
-        pma[1U] = 0x8400U;
-        pma[2U] = USB_EP0_TX_ADDR;
-        pma[3U] = 0U;
+        // BTABLE layout: EP0 TX address/count, EP0 RX address/count,
+        // then EP1 TX address/count.
+        pma[0U] = USB_EP0_TX_ADDR;
+        pma[1U] = 0U;
+        pma[2U] = USB_EP0_RX_ADDR;
+        pma[3U] = 0x8400U; // 64-byte RX buffer, 32-bit blocks.
         pma[4U] = USB_EP1_TX_ADDR;
         pma[5U] = 0U;
 
@@ -226,9 +235,13 @@ void usb_hid_init(void)
 {
     RCC->APB1ENR |= RCC_APB1ENR_USBEN;
 
-    USB->CNTR = USB_CNTR_FRES;
-    USB->CNTR = 0U;
+    // Force a proper USB peripheral reset: set power-down and force-reset,
+    // wait, remove the reset while power is still down, wait, then power up.
+    USB->CNTR = USB_CNTR_FRES | USB_CNTR_PDWN;
     for (volatile uint32_t i = 0U; i < 7200U; ++i) __asm volatile("nop");
+    USB->CNTR = USB_CNTR_FRES;
+    for (volatile uint32_t i = 0U; i < 7200U; ++i) __asm volatile("nop");
+    USB->CNTR = 0U;
 
     USB->BTABLE = 0U;
     USB->ISTR = 0U;
@@ -244,7 +257,8 @@ void usb_hid_send_key_a(void)
 
     static const uint8_t key_a_report[8] = {0, 0, 0x04, 0, 0, 0, 0, 0};
     pma_write(USB_EP1_TX_ADDR, key_a_report, 8U);
-    pma[5U] = 0x8000U | 8U;
+    // EP1 TX COUNT register is BTABLE word 5; valid byte count is 8.
+    pma[5U] = 8U;
 
     report_pending = 1U;
     set_ep_status(1U, USB_EP_RX_DIS, USB_EP_TX_VALID);
@@ -256,7 +270,8 @@ void usb_hid_send_key_release(void)
 
     static const uint8_t release_report[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     pma_write(USB_EP1_TX_ADDR, release_report, 8U);
-    pma[5U] = 0x8000U | 8U;
+    // EP1 TX COUNT is 8 bytes for an empty keyboard report.
+    pma[5U] = 8U;
 
     report_pending = 1U;
     set_ep_status(1U, USB_EP_RX_DIS, USB_EP_TX_VALID);
