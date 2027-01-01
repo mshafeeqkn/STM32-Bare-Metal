@@ -113,3 +113,37 @@ void uart1_get_string(char *buff, size_t len)
         buff[len - 1U] = '\0';
     }
 }
+
+void uart1_send_hex32(uint32_t value)
+{
+    static const char hex_digits[] = "0123456789ABCDEF";
+    char hex[11];
+
+    hex[0] = '0';
+    hex[1] = 'x';
+
+    for (uint8_t i = 0U; i < 8U; i++) {
+        uint8_t shift = (uint8_t)(28U - (i * 4U));
+        hex[2U + i] = hex_digits[(value >> shift) & 0x0FU];
+    }
+
+    hex[10] = '\0';
+    uart1_send_string("%s", hex);
+}
+
+void uart1_send_hex32_prefixed(const char *label, uint32_t value)
+{
+    static const char hex_digits[] = "0123456789ABCDEF";
+    char hex[11];
+
+    hex[0] = '0';
+    hex[1] = 'x';
+
+    for (uint8_t i = 0U; i < 8U; i++) {
+        uint8_t shift = (uint8_t)(28U - (i * 4U));
+        hex[2U + i] = hex_digits[(value >> shift) & 0x0FU];
+    }
+
+    hex[10] = '\0';
+    uart1_send_string("%s %s", label, hex);
+}

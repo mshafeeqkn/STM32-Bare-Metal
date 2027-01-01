@@ -1,6 +1,7 @@
 #include "usb_hid.h"
 #include "stm32f1xx.h"
 #include "led.h"
+#include "uart.h"
 #include <stddef.h>
 
 // USB packet-memory (PMA) byte offsets for endpoint 0 RX/TX and endpoint 1 IN.

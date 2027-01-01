@@ -23,6 +23,8 @@ extern "C" {
 
 void uart1_setup(uint8_t uart_mode);
 void uart1_send_string(const char *format, ...);
+void uart1_send_hex32(uint32_t value);
+void uart1_send_hex32_prefixed(const char *label, uint32_t value);
 void uart1_get_string(char *buff, size_t len);
 
 #ifdef __cplusplus
